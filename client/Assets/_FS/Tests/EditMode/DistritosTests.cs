@@ -489,6 +489,44 @@ namespace FS.Tests
             Assert.IsEmpty(faltam);
         }
 
+        /// <summary>Lote do prazo do Tripo: todo luxo dos distritos 2-6 tem lugar no mundo (LuxosMundo) e a folha em Resources/Sprites.
+        /// Sem isso a compra so mexe no preco e o jogador nao ve o que comprou (placar PROJETO §8, "15 luxos invisiveis").</summary>
+        [Test]
+        public void Luxo_TodoLuxoDeDistritoTemLugarEFolha()
+        {
+            string dir = SpritesDir();
+            var luxos = Distritos.All.Skip(1).SelectMany(d => d.Upgrades.Where(u => u.Luxury).Select(u => (d, u))).ToList();
+            Assert.AreEqual(15, luxos.Count);
+            var semLugar = luxos.Where(x => !LuxosMundo.Lugar(x.u.Id, out _, out _)).Select(x => x.d.Id + "/" + x.u.Id).ToList();
+            Assert.IsEmpty(semLugar);
+            if (!System.IO.Directory.Exists(dir)) Assert.Ignore("sprites fora do alcance: " + dir);
+            var semFolha = luxos.Where(x => !System.IO.File.Exists(System.IO.Path.Combine(dir, x.u.Id, "Static.png"))).Select(x => x.u.Id).ToList();
+            Assert.IsEmpty(semFolha);
+        }
+
+        /// <summary>O luxo so decora: o pe fica dentro do mapa, longe do centro de toda estacao (1,4 m) e de toda placa (1,0 m) do proprio
+        /// distrito, e dois luxos do mesmo distrito nao dividem o lugar. Piso (rua calcada, runas) pode ficar sob o caminho.</summary>
+        [Test]
+        public void Luxo_NaoCobreEstacaoNemPlaca()
+        {
+            var erros = new List<string>();
+            foreach (DistrictDef d in Distritos.All)
+            {
+                var lugares = new List<V2>();
+                foreach (UpgradeDef u in d.Upgrades.Where(u => u.Luxury))
+                {
+                    if (!LuxosMundo.Lugar(u.Id, out V2 p, out bool chao)) continue;
+                    if (p.X < 0.3f || p.X > Balance.WorldW - 0.3f || p.Y < 0.3f || p.Y > Balance.WorldH - 0.3f) erros.Add(u.Id + " fora do mapa");
+                    if (chao) continue;
+                    foreach (StationDef s in d.Estacoes) if ((s.Pos - p).Len < 1.4f) erros.Add(d.Id + "/" + u.Id + " sobre a estacao " + s.Id);
+                    foreach (PadDef pad in d.Pads) if ((pad.Pos - p).Len < 1.0f) erros.Add(d.Id + "/" + u.Id + " sobre a placa " + string.Join(",", pad.Cadeia));
+                    foreach (V2 o in lugares) if ((o - p).Len < 1.5f) erros.Add(d.Id + "/" + u.Id + " em cima de outro luxo");
+                    lugares.Add(p);
+                }
+            }
+            Assert.IsEmpty(erros);
+        }
+
         static string SpritesDir([System.Runtime.CompilerServices.CallerFilePath] string aqui = "") =>
             System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(aqui), "../../Resources/Sprites"));
 

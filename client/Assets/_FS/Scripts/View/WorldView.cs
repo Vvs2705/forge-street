@@ -73,7 +73,7 @@ namespace FS
         sealed class ChestV { public Chest C; public Transform Root, Fx; public Text Label; public SpriteRenderer Brilho, Raios; public float OpenT = -1f; }
         sealed class Floater { public Text T; public Vector3 World; public float Age; public bool Live; }
         /// <summary>Decoracao de uma compra de luxo: raiz ligada pela flag `Bought`; PopT >= 0 = pop em andamento.</summary>
-        sealed class LuxV { public Upgrade U; public Transform Root; public float PopT = -1f; public int Off = -1; }   // Off: apaga quando esta compra existe (Fole -> Fole duplo)
+        sealed class LuxV { public Upgrade U; public Transform Root; public float PopT = -1f; public int Off = -1, Idx = -1; }   // Off: apaga quando esta compra existe (Fole -> Fole duplo); Idx: luxo de distrito, liga pela compra (sem efeito generico)
 
         /// <summary>Corpo com folha pre-renderizada: clipe atual, tempo dentro dele e ultima direcao.</summary>
         sealed class Body
@@ -333,6 +333,7 @@ namespace FS
             if (sim.TemEfeito(Upgrade.WorkshopFloor)) Lux(Upgrade.WorkshopFloor, BuildTiles());
             if (sim.TemEfeito(Upgrade.WorkshopFacade)) Lux(Upgrade.WorkshopFacade, BuildFacade());
             if (sim.TemEfeito(Upgrade.JewelryDecor) && sim.JewelShop != null) Lux(Upgrade.JewelryDecor, BuildJewelryDecor());
+            LuxosDistrito();
             _hasStand = sim.ItemDefs == Items.All;   // os modulos do estande sao das linhas do Old Forge (espada, escudo, ferramenta)
             foreach (string n in StandPieces) _hasStand &= SpriteSheet.TryGet(n, out _);   // sem os modulos: balcao procedural de sempre
             _bubble = BuildBubble("BalaoFila");
@@ -934,7 +935,27 @@ namespace FS
             _lux.Add(v);
         }
 
-        bool On(LuxV v) => _sim.Has(v.U) && (v.Off < 0 || !_sim.Has((Upgrade)v.Off));   // C-CORE-01: pelo efeito (Fole de couro = fole; Mochila do ferreiro)
+        bool On(LuxV v) => v.Idx >= 0 ? _sim.Bought[v.Idx] : _sim.Has(v.U) && (v.Off < 0 || !_sim.Has((Upgrade)v.Off));   // C-CORE-01: pelo efeito (Fole de couro = fole; Mochila do ferreiro)
+
+        /// <summary>
+        /// Os 15 luxos dos distritos 2-6 no mundo (lugar em LuxosMundo): folha do lote do prazo do Tripo (tools/luxos_prazo29.sh, escala
+        /// real) ligada pela compra, com o pop de sempre (RefreshLux). Piso por baixo de todo corpo e placa (LuxOrder). Sem folha o luxo
+        /// nao aparece (so a placa da compra e o +% no preco, como antes).
+        /// </summary>
+        void LuxosDistrito()
+        {
+            UpgradeDef[] defs = _sim.UpgradeDefs;
+            for (int i = 0; i < defs.Length; i++)
+            {
+                if (!defs[i].Luxury || !LuxosMundo.Lugar(defs[i].Id, out V2 pos, out bool chao)) continue;
+                SpriteRenderer art = Deco(defs[i].Id, pos, RealCell(defs[i].Id), chao ? 0f : 1.2f);
+                if (art == null) continue;
+                if (chao) art.sortingOrder = LuxOrder;
+                var v = new LuxV { U = defs[i].Up, Root = art.transform.parent, Idx = i };
+                v.Root.gameObject.SetActive(On(v));
+                _lux.Add(v);
+            }
+        }
 
         /// <summary>
         /// v0.6a (P2-2): icone renderizado do upgrade (`melhoria_*`, 1 m de celula) como prop de `size` m em `at` do pai, ligado pela
